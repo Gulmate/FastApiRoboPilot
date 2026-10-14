@@ -1,5 +1,5 @@
 [project]
-name = "example_package_YOUR_USERNAME_HERE"
+name = "roboserver"
 version = "0.0.1"
 authors = [
   { name="Example Author", email="author@example.com" },
@@ -15,6 +15,7 @@ license = "MIT"
 license-files = ["LICEN[CS]E*"]
 dependencies = [
     "fastapi[standard]>=0.128.8",
+    "sqlmodel>=0.0.34",
     "uvicorn[standard]>=0.39.0",
 ]
 

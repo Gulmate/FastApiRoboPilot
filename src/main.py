@@ -1,8 +1,9 @@
-from fastapi import FastAPI, HTTPException, WebSocket
+from fastapi import Depends, FastAPI, HTTPException, WebSocket
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from WriteFile import write_into_file, read_all_from_file
 from csvhandler import recordreader, recordwriter
+from sql import read_positions, create_position, create_db_and_tables, get_session, Frame as SQLFrame
 
 class Frame(BaseModel):
     time: float
@@ -12,7 +13,79 @@ class Sequence(BaseModel):
     jointnames: list[str]
     frames: list[Frame]
 
+
+class SQLFrameResponse(BaseModel):
+    id: int | None
+    time: int | None
+    joint1: float
+    joint2: float
+    joint3: float
+    joint4: float
+    joint5: float
+    joint6: float
+    joint7: float
+    joint8: float
+    joint9: float
+    joint10: float
+    joint11: float
+    joint12: float
+    joint13: float
+    joint14: float
+
+
 app = FastAPI()
+
+@app.on_event("startup")
+def on_startup():
+    create_db_and_tables()
+
+@app.get("/sql/", response_model=list[SQLFrameResponse])
+def read_positions_endpoint(session=Depends(get_session), offset: int = 0, limit: int = 100):
+    positions = read_positions(session=session, offset=offset, limit=limit)
+    return [
+        SQLFrameResponse(
+            id=position.id,
+            time=position.time,
+            joint1=position.joint1,
+            joint2=position.joint2,
+            joint3=position.joint3,
+            joint4=position.joint4,
+            joint5=position.joint5,
+            joint6=position.joint6,
+            joint7=position.joint7,
+            joint8=position.joint8,
+            joint9=position.joint9,
+            joint10=position.joint10,
+            joint11=position.joint11,
+            joint12=position.joint12,
+            joint13=position.joint13,
+            joint14=position.joint14,
+        )
+        for position in positions
+    ]
+
+@app.post("/sql/create/")
+def create_position_endpoint(position: Frame, session=Depends(get_session)):
+    
+    sql_frame = SQLFrame(
+        time=position.time,
+        joint1=position.joints[0],
+        joint2=position.joints[1],
+        joint3=position.joints[2],
+        joint4=position.joints[3],
+        joint5=position.joints[4],
+        joint6=position.joints[5],
+        joint7=position.joints[6],
+        joint8=position.joints[7],
+        joint9=position.joints[8],
+        joint10=position.joints[9],
+        joint11=position.joints[10],
+        joint12=position.joints[11],
+        joint13=position.joints[12],
+        joint14=position.joints[13],
+    )
+    create_position(session=session, position=sql_frame)
+    return {"message": "Position created successfully"}
 
 
 @app.get("/")
