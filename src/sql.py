@@ -1,20 +1,9 @@
 from typing import Annotated
-
+from schemas import FrameSQL, LogRequest
 from fastapi import Depends, Query
-from sqlalchemy import JSON
-from sqlmodel import Field, Session, SQLModel, create_engine, select
+from sqlmodel import Session, SQLModel, create_engine, select
 import datetime
 
-class Frame(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    time: int | None = Field(default=None, index=True)
-    joint_names: list[str] = Field(sa_type=JSON, default_factory=list)
-    joint_values: list[float] = Field(sa_type=JSON, default_factory=list)
-
-class LogRequest(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    time: datetime.datetime
-    request_method: str
 
 sqlite_file_name = "database.db"
 sqlite_url = f"sqlite:///{sqlite_file_name}"
@@ -47,13 +36,13 @@ def read_positions(
     session: SessionDep,
     offset: int = 0,
     limit: Annotated[int, Query(le=100)] = 100,
-) -> list[Frame]:
+) -> list[FrameSQL]:
     positions = session.exec(
-        select(Frame).order_by(Frame.id).offset(offset).limit(limit)
+        select(FrameSQL).order_by(FrameSQL.id).offset(offset).limit(limit)
     ).all()
     return positions
 
-def create_position(session: SessionDep, position: Frame) -> Frame:
+def create_position(session: SessionDep, position: FrameSQL) -> FrameSQL:
     session.add(position)
     session.commit()
     session.refresh(position)

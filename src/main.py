@@ -1,34 +1,24 @@
 from fastapi import Depends, FastAPI, HTTPException, WebSocket
+from contextlib import asynccontextmanager
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from schemas import Frame, Sequence, SQLFrameResponse, FrameSQL
 from WriteFile import write_into_file, read_all_from_file
 from csvhandler import recordreader, recordwriter
-from sql import log_server_request, read_positions, create_position, create_db_and_tables, get_session, get_logging_session, Frame as SQLFrame
+from sql import engine, log_server_request, read_positions, create_position, create_db_and_tables, get_session, get_logging_session
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
 
-class Frame(BaseModel):
-    time: float
-    joint_names: list[str]
-    joint_values: list[float]
-
-class Sequence(BaseModel):
-    jointnames: list[str]
-    frames: list[Frame]
-
-
-class SQLFrameResponse(BaseModel):
-    id: int | None
-    time: int | None
-    joint_names: list[str]
-    joint_values: list[float]
-
-
-app = FastAPI()
-
-@app.on_event("startup")
-def on_startup():
+    # Startup
     create_db_and_tables()
-    log_server_request(session=next(get_logging_session()), requestType="on_startup")
+
+    yield
+
+    # Shutdown
+    engine.dispose()
+
+
+app = FastAPI(lifespan=lifespan)
 
 @app.get("/sql/", response_model=list[SQLFrameResponse])
 def read_positions_endpoint(session=Depends(get_session), offset: int = 0, limit: int = 100):
@@ -46,9 +36,9 @@ def read_positions_endpoint(session=Depends(get_session), offset: int = 0, limit
     return response
 
 @app.post("/sql/create/")
-def create_position_endpoint(position: Frame, session=Depends(get_session)):
+def create_position_endpoint(position: FrameSQL, session=Depends(get_session)):
     log_server_request(session=next(get_logging_session()), requestType="create_position_endpoint")
-    sql_frame = SQLFrame(
+    sql_frame = FrameSQL(
         time=position.time,
         joint_names=position.joint_names,
         joint_values=position.joint_values,
