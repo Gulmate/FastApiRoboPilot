@@ -8,7 +8,8 @@ from sql import log_server_request, read_positions, create_position, create_db_a
 
 class Frame(BaseModel):
     time: float
-    joints: list[float]
+    joint_names: list[str]
+    joint_values: list[float]
 
 class Sequence(BaseModel):
     jointnames: list[str]
@@ -18,20 +19,8 @@ class Sequence(BaseModel):
 class SQLFrameResponse(BaseModel):
     id: int | None
     time: int | None
-    joint1: float
-    joint2: float
-    joint3: float
-    joint4: float
-    joint5: float
-    joint6: float
-    joint7: float
-    joint8: float
-    joint9: float
-    joint10: float
-    joint11: float
-    joint12: float
-    joint13: float
-    joint14: float
+    joint_names: list[str]
+    joint_values: list[float]
 
 
 app = FastAPI()
@@ -49,20 +38,8 @@ def read_positions_endpoint(session=Depends(get_session), offset: int = 0, limit
         SQLFrameResponse(
             id=position.id,
             time=position.time,
-            joint1=position.joint1,
-            joint2=position.joint2,
-            joint3=position.joint3,
-            joint4=position.joint4,
-            joint5=position.joint5,
-            joint6=position.joint6,
-            joint7=position.joint7,
-            joint8=position.joint8,
-            joint9=position.joint9,
-            joint10=position.joint10,
-            joint11=position.joint11,
-            joint12=position.joint12,
-            joint13=position.joint13,
-            joint14=position.joint14,
+            joint_names=position.joint_names,
+            joint_values=position.joint_values,
         )
         for position in positions
     ]
@@ -73,20 +50,8 @@ def create_position_endpoint(position: Frame, session=Depends(get_session)):
     log_server_request(session=next(get_logging_session()), requestType="create_position_endpoint")
     sql_frame = SQLFrame(
         time=position.time,
-        joint1=position.joints[0],
-        joint2=position.joints[1],
-        joint3=position.joints[2],
-        joint4=position.joints[3],
-        joint5=position.joints[4],
-        joint6=position.joints[5],
-        joint7=position.joints[6],
-        joint8=position.joints[7],
-        joint9=position.joints[8],
-        joint10=position.joints[9],
-        joint11=position.joints[10],
-        joint12=position.joints[11],
-        joint13=position.joints[12],
-        joint14=position.joints[13],
+        joint_names=position.joint_names,
+        joint_values=position.joint_values,
     )
     create_position(session=session, position=sql_frame)
     return {"message": "Position created successfully"}
@@ -110,12 +75,13 @@ def read_joint_values():
 def read_csv():
     log_server_request(session=next(get_logging_session()), requestType="read_csv")
     records = recordreader('./csv/recording.csv')
-    records.pop(0)
+    joint_names = records.pop(0).split(",")[1:]
 
     frames = [
         Frame(
             time=float(values[0]),
-            joints=[float(value) for value in values[1:]],
+            joint_names=joint_names,
+            joint_values=[float(value) for value in values[1:]],
         )
         for row in records
         for values in [row.split(",")]
@@ -137,12 +103,13 @@ def get_csv(id: int):
 def get_save():
     log_server_request(session=next(get_logging_session()), requestType="get_save")
     records = recordreader('./saves/recording.csv')
-    records.pop(0)
+    joint_names = records.pop(0).split(",")[1:]
     
     frames = [
         Frame(
             time=float(values[0]),
-            joints=[float(value) for value in values[1:]],
+            joint_names=joint_names,
+            joint_values=[float(value) for value in values[1:]],
         )
         for row in records
         for values in [row.split(",")]

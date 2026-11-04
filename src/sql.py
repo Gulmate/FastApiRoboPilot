@@ -1,26 +1,15 @@
 from typing import Annotated
 
 from fastapi import Depends, Query
+from sqlalchemy import JSON
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 import datetime
 
 class Frame(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     time: int | None = Field(default=None, index=True)
-    joint1: float
-    joint2: float
-    joint3: float
-    joint4: float
-    joint5: float
-    joint6: float
-    joint7: float
-    joint8: float
-    joint9: float
-    joint10: float
-    joint11: float
-    joint12: float
-    joint13: float
-    joint14: float
+    joint_names: list[str] = Field(sa_type=JSON, default_factory=list)
+    joint_values: list[float] = Field(sa_type=JSON, default_factory=list)
 
 class LogRequest(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
@@ -75,4 +64,4 @@ def log_server_request(session: SessionDep, requestType: str) -> LogRequest:
     session.add(request)
     session.commit()
     session.refresh(request)
-    print(session.exec(select(LogRequest).order_by(LogRequest.id.desc())).all())
+    #print(session.exec(select(LogRequest).order_by(LogRequest.id.desc())).all())
