@@ -5,20 +5,18 @@ from schemas import Frame, Sequence, SQLFrameResponse, FrameSQL
 from WriteFile import write_into_file, read_all_from_file
 from csvhandler import recordreader, recordwriter
 from sql import engine, log_server_request, read_positions, create_position, create_db_and_tables, get_session, get_logging_session
-from inverz import initialize_arm_controller
+from inverz import initialize_arm_controller, start_teleoperation
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
     # Startup
     create_db_and_tables()
-
-    app.state.arm_controller = initialize_arm_controller()
+    start_teleoperation(0)
 
     yield
 
     # Shutdown
-    app.state.arm_controller.ctrl_dual_arm_go_home()
     engine.dispose()
 
 

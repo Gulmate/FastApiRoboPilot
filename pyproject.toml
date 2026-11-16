@@ -15,6 +15,7 @@ license = "MIT"
 license-files = ["LICEN[CS]E*"]
 dependencies = [
     "fastapi[standard]>=0.128.8",
+    "mujoco",
     "sqlmodel>=0.0.34",
     "unitree-sdk2py",
     "uvicorn[standard]>=0.39.0",

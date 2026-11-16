@@ -9,6 +9,7 @@ __pycache__/
 *.txt
 *.csv
 *.db
+models/
 
 # Distribution / packaging
 .Python
