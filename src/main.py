@@ -1,10 +1,11 @@
-from fastapi import Depends, FastAPI, HTTPException, WebSocket
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from contextlib import asynccontextmanager
 from fastapi.responses import HTMLResponse
 from schemas import Frame, Sequence, SQLFrameResponse, FrameSQL
 from WriteFile import write_into_file, read_all_from_file
 from csvhandler import recordreader, recordwriter
 from sql import engine, log_server_request, read_positions, create_position, create_db_and_tables, get_session, get_logging_session
+from inverz import initialize_arm_controller
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -12,9 +13,12 @@ async def lifespan(app: FastAPI):
     # Startup
     create_db_and_tables()
 
+    app.state.arm_controller = initialize_arm_controller()
+
     yield
 
     # Shutdown
+    app.state.arm_controller.ctrl_dual_arm_go_home()
     engine.dispose()
 
 
@@ -122,6 +126,20 @@ def save_frame(time: float, positions: list[float]):
 async def websocket_endpoint(websocket: WebSocket):
     log_server_request(session=next(get_logging_session()), requestType="websocket_endpoint")
     await websocket.accept()
-    while True:
-        data = await websocket.receive_text()
-        await websocket.send_text(f"Message text was: {data}")
+    try:
+        while True:
+            data = await websocket.receive_json()
+            if isinstance(data, dict):
+                positions = data.get("joint_values", data.get("positions"))
+            else:
+                positions = data
+
+            if not isinstance(positions, list):
+                raise ValueError("Websocket payload must contain a list of positions")
+
+            app.state.arm_controller.ctrl_dual_arm(positions, [0.0] * 14)
+            await websocket.send_json({"status": "ok"})
+    except WebSocketDisconnect:
+        return
+    except (TypeError, ValueError) as error:
+        await websocket.send_json({"status": "error", "detail": str(error)})

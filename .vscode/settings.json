@@ -1,0 +1,6 @@
+{
+  "terminal.integrated.env.windows": {
+    "CYCLONEDDS_HOME": "C:/Users/Máté/Documents/mscmappa/FastApiRoboPilot/unitreesdk/cyclonedds/install"
+  },
+  "cmake.sourceDirectory": "C:/Users/Máté/Documents/mscmappa/FastApiRoboPilot/unitreesdk/cyclonedds"
+}

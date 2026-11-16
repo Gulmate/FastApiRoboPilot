@@ -16,9 +16,13 @@ license-files = ["LICEN[CS]E*"]
 dependencies = [
     "fastapi[standard]>=0.128.8",
     "sqlmodel>=0.0.34",
+    "unitree-sdk2py",
     "uvicorn[standard]>=0.39.0",
 ]
 
 [project.urls]
 Homepage = "https://github.com/pypa/sampleproject"
 Issues = "https://github.com/pypa/sampleproject/issues"
+
+[tool.uv.sources]
+unitree-sdk2py = { path = "unitreesdk/unitree_sdk2_python" }
