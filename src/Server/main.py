@@ -1,18 +1,59 @@
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from contextlib import asynccontextmanager
 from fastapi.responses import HTMLResponse
-from schemas import Frame, Sequence, SQLFrameResponse, FrameSQL
-from WriteFile import write_into_file, read_all_from_file
-from csvhandler import recordreader, recordwriter
-from sql import engine, log_server_request, read_positions, create_position, create_db_and_tables, get_session, get_logging_session
-from inverz import initialize_arm_controller, start_teleoperation
+from starlette.concurrency import run_in_threadpool
+from threading import Lock
+import time
+from Server.schemas import Frame, Sequence, SQLFrameResponse, FrameSQL
+from Server.WriteFile import write_into_file, read_all_from_file
+from Server.csvhandler import recordreader, recordwriter
+from Server.sql import engine, log_server_request, read_positions, create_position, create_db_and_tables, get_session, get_logging_session
+from RobotControl.inverz import start_teleoperation
+
+
+def _solve_and_apply_pose_targets(
+    ik_solver,
+    mujoco_viewer,
+    ik_lock,
+    left_wrist_pose,
+    right_wrist_pose,
+    duration,
+):
+    with ik_lock:
+        ik_solver.current_joint_positions = (
+            mujoco_viewer.get_current_arm_joint_positions()
+        )
+        solution = ik_solver.ik_solver(
+            left_wrist_pose,
+            right_wrist_pose,
+            [0.0] * ik_solver.JOINT_COUNT,
+        )
+        if not solution["success"]:
+            return {
+                "status": "error",
+                "detail": "IK did not converge for the requested wrist poses",
+            }
+
+        mujoco_viewer.set_arm_joint_positions(
+            solution["new_positions"],
+            solution["joint_velocities"],
+            duration=duration,
+        )
+        return {
+            "status": "ok",
+            "joint_positions": solution["new_positions"],
+        }
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
     # Startup
     create_db_and_tables()
-    start_teleoperation(0)
+    app.state.ik_solver, app.state.mujoco_viewer = start_teleoperation(
+        mode=0,
+        run_demo=True,
+    )
+    app.state.ik_lock = Lock()
 
     yield
 
@@ -124,20 +165,43 @@ def save_frame(time: float, positions: list[float]):
 async def websocket_endpoint(websocket: WebSocket):
     log_server_request(session=next(get_logging_session()), requestType="websocket_endpoint")
     await websocket.accept()
+    last_frame_received_at = None
     try:
         while True:
             data = await websocket.receive_json()
-            if isinstance(data, dict):
-                positions = data.get("joint_values", data.get("positions"))
-            else:
-                positions = data
+            try:
+                if not isinstance(data, dict):
+                    raise ValueError("Websocket payload must be a JSON object")
 
-            if not isinstance(positions, list):
-                raise ValueError("Websocket payload must contain a list of positions")
+                left_wrist_pose = data.get("left_wrist_pose")
+                right_wrist_pose = data.get("right_wrist_pose")
+                if left_wrist_pose is None or right_wrist_pose is None:
+                    raise ValueError(
+                        "Payload must contain left_wrist_pose and right_wrist_pose"
+                    )
 
-            app.state.arm_controller.ctrl_dual_arm(positions, [0.0] * 14)
-            await websocket.send_json({"status": "ok"})
+                frame_received_at = time.perf_counter()
+                if last_frame_received_at is None:
+                    duration = 1.0 / 30.0
+                else:
+                    duration = min(
+                        max(frame_received_at - last_frame_received_at, 1e-3),
+                        0.1,
+                    )
+                last_frame_received_at = frame_received_at
+
+                response = await run_in_threadpool(
+                    _solve_and_apply_pose_targets,
+                    app.state.ik_solver,
+                    app.state.mujoco_viewer,
+                    app.state.ik_lock,
+                    left_wrist_pose,
+                    right_wrist_pose,
+                    duration,
+                )
+            except (TypeError, ValueError) as error:
+                response = {"status": "error", "detail": str(error)}
+
+            await websocket.send_json(response)
     except WebSocketDisconnect:
         return
-    except (TypeError, ValueError) as error:
-        await websocket.send_json({"status": "error", "detail": str(error)})
