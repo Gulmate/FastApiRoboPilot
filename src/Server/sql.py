@@ -1,5 +1,5 @@
 from typing import Annotated
-from schemas import FrameSQL, LogRequest
+from Server.schemas import FrameSQL, LogRequest
 from fastapi import Depends, Query
 from sqlmodel import Session, SQLModel, create_engine, select
 import datetime
