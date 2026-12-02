@@ -7,12 +7,11 @@ import mujoco
 import numpy as np
 
 from RobotControl.mujocoViewer import open_g1_mujoco_window
+from RobotControl.g1Control import initialize_arm_controller
 
 from unitree_sdk2py.core.channel import ChannelFactoryInitialize
 from unitree_sdk2py.core.channel import ChannelPublisher, ChannelSubscriber
-from unitree_sdk2py.comm.motion_switcher.motion_switcher_client import (
-    MotionSwitcherClient,
-)
+
 from unitree_sdk2py.idl.default import unitree_hg_msg_dds__LowCmd_
 from unitree_sdk2py.idl.unitree_hg.msg.dds_ import LowCmd_, LowState_
 from unitree_sdk2py.utils.crc import CRC
@@ -401,128 +400,10 @@ def start_teleoperation(mode=0, run_demo=True):
 
         return ik, viewer_thread
     elif mode == 1:
-        return initialize_arm_controller()
+        arm_controller = initialize_arm_controller()
+        arm_controller.start()
+        arm_controller.set_arm_velocity_limit(0.5)
+        arm_controller.set_arm_torque_limit(0.5)
+        arm_controller.ctrl_dual_arm_go_home()
 
     raise ValueError(f"Unsupported teleoperation mode: {mode}")
-
-
-def initialize_arm_controller(network_interface=None, simulation_mode=False):
-    """Initialize DDS, release the active motion mode, and create the arm controller."""
-    if network_interface is None:
-        ChannelFactoryInitialize(0)
-    else:
-        ChannelFactoryInitialize(0, networkInterface=network_interface)
-
-    motion_switcher = MotionSwitcher()
-    status, _ = motion_switcher.Enter_Debug_Mode()
-
-    if status != 0:
-        raise RuntimeError("Failed to enter debug mode")
-
-    return G1_29_ArmController(
-        motion_mode=False,
-        simulation_mode=simulation_mode,
-    )
-    
-
-
-
-class MotionSwitcher:
-    """Small local wrapper around the Unitree motion-switcher client."""
-
-    def __init__(self):
-        self._client = MotionSwitcherClient()
-        self._client.SetTimeout(5.0)
-        self._client.Init()
-
-    def Enter_Debug_Mode(self):
-        status, mode = self._client.CheckMode()
-        if status != 0:
-            return status, mode
-
-        while mode and mode.get("name"):
-            status, _ = self._client.ReleaseMode()
-            if status != 0:
-                return status, None
-            time.sleep(0.1)
-            status, mode = self._client.CheckMode()
-            if status != 0:
-                return status, mode
-
-        return 0, mode
-
-
-class G1_29_ArmController:
-    """Publish arm commands and expose the latest 29-DOF arm state."""
-
-    ARM_JOINTS = tuple(range(15, 22)) + tuple(range(22, 29))
-    ENABLE_JOINT = 29
-
-    def __init__(self, motion_mode=False, simulation_mode=False):
-        self.motion_mode = motion_mode
-        self.simulation_mode = simulation_mode
-        self._lock = Lock()
-        self._current_q = [0.0] * len(self.ARM_JOINTS)
-        self._current_dq = [0.0] * len(self.ARM_JOINTS)
-        self._publisher = None
-        self._crc = None
-
-        if not simulation_mode:
-            self._publisher = ChannelPublisher("rt/arm_sdk", LowCmd_)
-            self._publisher.Init()
-            subscriber = ChannelSubscriber("rt/lowstate", LowState_)
-            subscriber.Init(self._low_state_handler, 10)
-            self._crc = CRC()
-
-    def _low_state_handler(self, message):
-        with self._lock:
-            self._current_q = [
-                message.motor_state[index].q for index in self.ARM_JOINTS
-            ]
-            self._current_dq = [
-                message.motor_state[index].dq for index in self.ARM_JOINTS
-            ]
-
-    def get_current_dual_arm_q(self):
-        with self._lock:
-            return list(self._current_q)
-
-    def get_current_dual_arm_dq(self):
-        with self._lock:
-            return list(self._current_dq)
-
-    def ctrl_dual_arm(self, joint_positions, feedforward_torques):
-        positions = self._validated_vector(joint_positions, "joint_positions")
-        torques = self._validated_vector(feedforward_torques, "feedforward_torques")
-
-        if self.simulation_mode:
-            with self._lock:
-                self._current_q = positions
-            return
-
-        if self._publisher is None or self._crc is None:
-            raise RuntimeError("Arm controller is not initialized")
-
-        command = unitree_hg_msg_dds__LowCmd_()
-        command.motor_cmd[self.ENABLE_JOINT].q = 1.0
-        for index, joint in enumerate(self.ARM_JOINTS):
-            motor = command.motor_cmd[joint]
-            motor.q = positions[index]
-            motor.dq = 0.0
-            motor.kp = 40.0
-            motor.kd = 1.0
-            motor.tau = torques[index]
-        command.crc = self._crc.Crc(command)
-        self._publisher.Write(command)
-
-    def ctrl_dual_arm_go_home(self):
-        self.ctrl_dual_arm([0.0] * len(self.ARM_JOINTS), [0.0] * len(self.ARM_JOINTS))
-
-    @staticmethod
-    def _validated_vector(values: Iterable[float], name: str):
-        vector = list(values)
-        if len(vector) != 14:
-            raise ValueError(f"{name} must contain 14 values")
-        if not all(isinstance(value, (int, float)) for value in vector):
-            raise TypeError(f"{name} must contain only numbers")
-        return [float(value) for value in vector]

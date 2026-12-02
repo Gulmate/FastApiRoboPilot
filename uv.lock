@@ -947,6 +947,18 @@ wheels = [
 ]
 
 [[package]]
+name = "logging-mp"
+version = "0.2.5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "rich" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/fd/db/3dc96c4760a975da49e9eedce71fbe3a01e904cf5df9d8969ab53d197a5f/logging_mp-0.2.5.tar.gz", hash = "sha256:83b4cbe91f7dcb2e5ebd6f9637c6110070dffa2a6ee276e3fc2f0bceb3b7ef89", size = 25044, upload-time = "2026-09-06T16:29:57.978Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e7/56/29694ec4c8f0771ee253da32181f46333616361952bd1cd742012de7ed0b/logging_mp-0.2.5-py3-none-any.whl", hash = "sha256:5267c6aea374c4275905e80ed7b181c280bdcaf900a4afdab56c868c75e11ce1", size = 14098, upload-time = "2026-09-06T16:29:56.789Z" },
+]
+
+[[package]]
 name = "markdown-it-py"
 version = "3.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2282,6 +2294,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "fastapi", version = "0.128.8", source = { registry = "https://pypi.org/simple" }, extra = ["standard"], marker = "python_full_version < '3.10'" },
     { name = "fastapi", version = "0.142.0", source = { registry = "https://pypi.org/simple" }, extra = ["standard"], marker = "python_full_version >= '3.10'" },
+    { name = "logging-mp" },
     { name = "mujoco", version = "3.5.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "mujoco", version = "3.17.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
     { name = "mujoco", version = "4.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -2295,6 +2308,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", extras = ["standard"], specifier = ">=0.128.8" },
+    { name = "logging-mp", specifier = ">=0.2.5" },
     { name = "mujoco" },
     { name = "sqlmodel", specifier = ">=0.0.34" },
     { name = "unitree-sdk2py", directory = "unitreesdk/unitree_sdk2_python" },
