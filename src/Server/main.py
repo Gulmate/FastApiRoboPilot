@@ -182,7 +182,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
                 frame_received_at = time.perf_counter()
                 if last_frame_received_at is None:
-                    duration = 1.0 / 30.0
+                    duration = 5.0
                 else:
                     duration = min(
                         max(frame_received_at - last_frame_received_at, 1e-3),
