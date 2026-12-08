@@ -17,6 +17,7 @@ dependencies = [
     "fastapi[standard]>=0.128.8",
     "logging-mp>=0.2.5",
     "mujoco",
+    "roboticstoolbox-python>=1.1.1",
     "sqlmodel>=0.0.34",
     "unitree-sdk2py",
     "uvicorn[standard]>=0.39.0",

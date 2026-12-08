@@ -8,7 +8,10 @@ from Server.schemas import Frame, Sequence, SQLFrameResponse, FrameSQL
 from Server.WriteFile import write_into_file, read_all_from_file
 from Server.csvhandler import recordreader, recordwriter
 from Server.sql import engine, log_server_request, read_positions, create_position, create_db_and_tables, get_session, get_logging_session
-from RobotControl.inverz import start_teleoperation
+from RobotControl.inverz import (
+    start_teleoperation,
+)
+import numpy as np
 
 
 def _solve_and_apply_pose_targets(
@@ -23,16 +26,28 @@ def _solve_and_apply_pose_targets(
         ik_solver.current_joint_positions = (
             mujoco_viewer.get_current_arm_joint_positions()
         )
-        solution = ik_solver.ik_solver(
-            left_wrist_pose,
-            right_wrist_pose,
-            [0.0] * ik_solver.JOINT_COUNT,
-        )
-        if not solution["success"]:
+
+        left_solution=ik_solver.iksolver(left_wrist_pose["position"], left_wrist_pose["quaternion"], True)
+        right_solution=ik_solver.iksolver(right_wrist_pose["position"], right_wrist_pose["quaternion"], False)
+        if not left_solution.success:
             return {
                 "status": "error",
-                "detail": "IK did not converge for the requested wrist poses",
+                "detail": "IK did not converge for the requested left wrist poses",
             }
+        if not right_solution.success:
+            return {
+                "status": "error",
+                "detail": "IK did not converge for the requested right wrist poses",
+            }
+        left_angles=left_solution.q
+        right_angles=right_solution.q
+
+        solution = {
+                    "new_positions": np.concatenate((left_angles, right_angles)),
+                    "joint_velocities": [0.0] * ik_solver.JOINT_COUNT,
+                }
+        
+        print(f"Applying new joint positions: {solution['new_positions']} with velocities: {solution['joint_velocities']} over duration: {duration}")
 
         mujoco_viewer.set_arm_joint_positions(
             solution["new_positions"],
@@ -50,8 +65,7 @@ async def lifespan(app: FastAPI):
     # Startup
     create_db_and_tables()
     app.state.ik_solver, app.state.mujoco_viewer = start_teleoperation(
-        mode=0,
-        run_demo=True,
+        mode=0
     )
     app.state.ik_lock = Lock()
 
@@ -179,18 +193,18 @@ async def websocket_endpoint(websocket: WebSocket):
                     raise ValueError(
                         "Payload must contain left_wrist_pose and right_wrist_pose"
                     )
+                print(f"Received left_wrist_pose: {left_wrist_pose}, right_wrist_pose: {right_wrist_pose}")
 
                 frame_received_at = time.perf_counter()
                 if last_frame_received_at is None:
-                    duration = 5.0
+                    duration = 0.5
                 else:
                     duration = min(
                         max(frame_received_at - last_frame_received_at, 1e-3),
                         0.1,
                     )
                 last_frame_received_at = frame_received_at
-
-                response = await run_in_threadpool(
+                await run_in_threadpool(
                     _solve_and_apply_pose_targets,
                     app.state.ik_solver,
                     app.state.mujoco_viewer,
@@ -199,6 +213,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     right_wrist_pose,
                     duration,
                 )
+                response= "success"
             except (TypeError, ValueError) as error:
                 response = {"status": "error", "detail": str(error)}
 

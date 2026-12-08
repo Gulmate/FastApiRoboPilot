@@ -238,6 +238,23 @@ class MujocoViewerThread(Thread):
                 for joint_name in self.ARM_JOINT_NAMES
             ]
 
+    def get_body_pose(self, body_name):
+        """Get a body's world position and rotation matrix."""
+        body_id = mujoco.mj_name2id(
+            self.model,
+            mujoco.mjtObj.mjOBJ_BODY,
+            body_name,
+        )
+        if body_id < 0:
+            raise ValueError(f"Unknown MuJoCo body: {body_name}")
+
+        with self._data_lock:
+            mujoco.mj_forward(self.model, self.data)
+            return (
+                self.data.xpos[body_id].copy(),
+                self.data.xmat[body_id].reshape(3, 3).copy(),
+            )
+
 def open_g1_mujoco_window(model_path=None, ground=True):
     """Open the G1 29-DOF model in a MuJoCo viewer thread."""
     if model_path is None:

@@ -17,3 +17,10 @@ def recordwriter(time, positions):
     with open('./saves/recording_0.csv', 'a', newline='') as csvfile:
         writer = csv.writer(csvfile)
         writer.writerow([time] + positions)
+        
+def poseReader(filepath: str):
+    records = []
+    with open(filepath, newline='') as csvfile:
+        for row in csv.reader(csvfile, delimiter='\n', quotechar='|'):
+            records.extend(row)
+    return records
