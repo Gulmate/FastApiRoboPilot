@@ -1,31 +1,34 @@
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from contextlib import asynccontextmanager
-from fastapi.responses import HTMLResponse
 from starlette.concurrency import run_in_threadpool
 from threading import Lock
 import time
 from Server.schemas import Frame, Sequence, SQLFrameResponse, FrameSQL
-from Server.WriteFile import write_into_file, read_all_from_file
+from Server.WriteFile import read_all_from_file
 from Server.csvhandler import recordreader, recordwriter
 from Server.sql import engine, log_server_request, read_positions, create_position, create_db_and_tables, get_session, get_logging_session
 from RobotControl.inverz import (
     start_teleoperation,
+    ControlThread
 )
 import numpy as np
+
+SIMULATION_MODE = True  # Set to False to use the physical robot controller.
+_teleoperation_resources = None
+_active_websocket_lock = Lock()
+_ik_lock = Lock()
 
 
 def _solve_and_apply_pose_targets(
     ik_solver,
     mujoco_viewer,
+    robot_controller,
     ik_lock,
     left_wrist_pose,
     right_wrist_pose,
     duration,
 ):
     with ik_lock:
-        ik_solver.current_joint_positions = (
-            mujoco_viewer.get_current_arm_joint_positions()
-        )
 
         left_solution=ik_solver.iksolver(left_wrist_pose["position"], left_wrist_pose["quaternion"], True)
         right_solution=ik_solver.iksolver(right_wrist_pose["position"], right_wrist_pose["quaternion"], False)
@@ -49,14 +52,22 @@ def _solve_and_apply_pose_targets(
         
         print(f"Applying new joint positions: {solution['new_positions']} with velocities: {solution['joint_velocities']} over duration: {duration}")
 
-        mujoco_viewer.set_arm_joint_positions(
-            solution["new_positions"],
-            solution["joint_velocities"],
-            duration=duration,
-        )
+        if mujoco_viewer is not None:
+            mujoco_viewer.set_arm_joint_positions(
+                solution["new_positions"],
+                solution["joint_velocities"],
+                duration=duration,
+            )
+        elif robot_controller is not None:
+            robot_controller.move_arms(
+                solution["new_positions"],
+                np.zeros(ik_solver.JOINT_COUNT),
+            )
+        else:
+            raise ValueError("Both mujoco_viewer and robot_controller are None")
+        
         return {
-            "status": "ok",
-            "joint_positions": solution["new_positions"],
+            "status": "ok"
         }
 
 @asynccontextmanager
@@ -64,10 +75,6 @@ async def lifespan(app: FastAPI):
 
     # Startup
     create_db_and_tables()
-    app.state.ik_solver, app.state.mujoco_viewer = start_teleoperation(
-        mode=0
-    )
-    app.state.ik_lock = Lock()
 
     yield
 
@@ -179,8 +186,30 @@ def save_frame(time: float, positions: list[float]):
 async def websocket_endpoint(websocket: WebSocket):
     log_server_request(session=next(get_logging_session()), requestType="websocket_endpoint")
     await websocket.accept()
+    if not _active_websocket_lock.acquire(blocking=False):
+        await websocket.close(
+            code=1013,
+            reason="Another teleoperation WebSocket is already active.",
+        )
+        return
+
+    global _teleoperation_resources
     last_frame_received_at = None
     try:
+        if _teleoperation_resources is None:
+            _teleoperation_resources = await run_in_threadpool(
+                start_teleoperation,
+                SIMULATION_MODE,
+            )
+
+        ik_solver, teleoperation_device = _teleoperation_resources
+        if SIMULATION_MODE:
+            mujoco_viewer = teleoperation_device
+            robot_controller = None
+        else:
+            mujoco_viewer = None
+            robot_controller = teleoperation_device
+
         while True:
             data = await websocket.receive_json()
             try:
@@ -204,19 +233,21 @@ async def websocket_endpoint(websocket: WebSocket):
                         0.1,
                     )
                 last_frame_received_at = frame_received_at
-                await run_in_threadpool(
+                response= await run_in_threadpool(
                     _solve_and_apply_pose_targets,
-                    app.state.ik_solver,
-                    app.state.mujoco_viewer,
-                    app.state.ik_lock,
+                    ik_solver,
+                    mujoco_viewer,
+                    robot_controller,
+                    _ik_lock,
                     left_wrist_pose,
                     right_wrist_pose,
                     duration,
                 )
-                response= "success"
             except (TypeError, ValueError) as error:
                 response = {"status": "error", "detail": str(error)}
 
             await websocket.send_json(response)
     except WebSocketDisconnect:
         return
+    finally:
+        _active_websocket_lock.release()

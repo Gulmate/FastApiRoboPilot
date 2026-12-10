@@ -1,4 +1,9 @@
-﻿import numpy as np
+﻿import os
+import sys
+import time
+from threading import Thread
+
+import numpy as np
 from roboticstoolbox.models.URDF.URDFRobot import URDFRobot
 from robot_descriptions import g1_description
 
@@ -144,18 +149,30 @@ def unity_pose_to_urdf(position, quaternion):
     return SE3.Rt(rotation, position)
 
 
-
-def start_teleoperation(mode=0):
-    if mode == 0:
-        ik = G1_29_ArmIK()
+def start_teleoperation(simulation_mode=True):
+    ik = G1_29_ArmIK()
+    if simulation_mode:
         viewer_thread = open_g1_mujoco_window()
-        ik.current_joint_positions = viewer_thread.get_current_arm_joint_positions()
         return ik, viewer_thread
-    elif mode == 1:
-        arm_controller = initialize_arm_controller()
-        arm_controller.start()
-        arm_controller.set_arm_velocity_limit(0.5)
-        arm_controller.set_arm_torque_limit(0.5)
-        arm_controller.ctrl_dual_arm_go_home()
+    else:
+        control_thread = ControlThread()
+        control_thread.start()
+        return ik, control_thread
 
-    raise ValueError(f"Unsupported teleoperation mode: {mode}")
+class ControlThread(Thread):
+
+    def __init__(self, network_interface="enp0s31f6"):
+        super().__init__(name="g1-control-thread", daemon=True)
+        self.arm_controller = initialize_arm_controller(network_interface=network_interface)
+        
+    def start_arms(self):
+        self.arm_controller.ctrl_dual_arm_go_home()
+        
+    def move_arms(self, robot_arm_q, torque=np.zeros(G1_29_ArmIK.JOINT_COUNT)):
+        self.arm_controller.ctrl_dual_arm(
+            robot_arm_q,
+            torque,
+        )
+        
+    
+    
