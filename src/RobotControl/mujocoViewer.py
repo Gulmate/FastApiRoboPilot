@@ -1,11 +1,9 @@
 import time
 from pathlib import Path
 from threading import Lock, Thread
-from typing import Sequence
 
 import mujoco
 import mujoco.viewer
-import numpy as np
 
 
 class MujocoViewerThread(Thread):

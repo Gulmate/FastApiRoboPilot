@@ -16,42 +16,104 @@ class G1_29_ArmIK:
     def __init__(self):
         self.robot = URDFRobot(str(g1_description.URDF_PATH))
         
+        self.last_q = {}
+        
+        self.shoulder_offset = {}
+        for left in (True, False):
+            start = "left_shoulder_pitch_link" if left else "right_shoulder_pitch_link"
+            end = "left_rubber_hand" if left else "right_rubber_hand"
+            ets = self.robot.ets(start=start, end=end)
+            self.shoulder_offset[left] = SE3(ets[0].A()).t
+            
+        self.capsules = {
+            "L_upper": ("left_shoulder_yaw_link",  "left_elbow_link",  0.05),
+            "L_fore":  ("left_elbow_link",         "left_rubber_hand", 0.045),
+            "R_upper": ("right_shoulder_yaw_link", "right_elbow_link", 0.05),
+            "R_fore":  ("right_elbow_link",        "right_rubber_hand", 0.045),
+            "torso":   ("pelvis",                  "torso_link",       0.12),
+        }
+        self.collision_pairs = [
+            ("L_upper", "R_upper"), ("L_fore", "R_fore"),
+            ("L_fore", "R_upper"),  ("R_fore", "L_upper"),
+            ("L_fore", "torso"),    ("R_fore", "torso"),
+        ]
+        
     def iksolver(self, position, quaternion, leftarm=True):
-        
         if leftarm:
-            start_link = "left_shoulder_pitch_link"
-            end_link = "left_rubber_hand"
+            start_link, end_link = "left_shoulder_pitch_link", "left_rubber_hand"
         else:
-            start_link = "right_shoulder_pitch_link"
-            end_link = "right_rubber_hand"
-        
+            start_link, end_link = "right_shoulder_pitch_link", "right_rubber_hand"
+
         target_pose = unity_pose_to_urdf(position, quaternion)
-                
+        target_pose = SE3.Rt(target_pose.R, target_pose.t + self.shoulder_offset[leftarm])
+
         arm_ets = self.robot.ets(start=start_link, end=end_link)
+        arm_idx = [et.jindex for et in arm_ets if et.isjoint]   
         
-        for et in arm_ets:
-            if et.isjoint:
-                print(et.jindex, et.name if hasattr(et, "name") else et)
+        q0 = self.last_q.get(leftarm, np.zeros(arm_ets.n))
 
         solution = self.robot.ikine_LM(
             target_pose,
             start=start_link,
             end=end_link,
-            q0=np.zeros(arm_ets.n),
+            q0=q0,
             joint_limits=True,
             ilimit=100,
             slimit=10,
-            tol=1e-6
+            tol=1e-6,
         )
 
         if solution.success:
-            print("IK solution found:")
-            print("Joint angles (rad):", solution.q)
-            print("Joint angles (deg):", np.rad2deg(solution.q))
-            return solution
+            q_full = np.array(self.robot.q, dtype=float).copy()
+            q_full[arm_idx] = solution.q
+
+            if self.self_collided(q_full):
+                solution.success = False
+                solution.reason = "self-collision"
+            else:
+                self.last_q[leftarm] = solution.q
+
+        if solution.success:
+            print("IK solution found:", np.rad2deg(solution.q))
         else:
             print("IK solution not found:", solution.reason)
-            return solution
+        return solution
+    
+    def link_positions(self, q_full):
+        Ts = self.robot.fkine_all(q_full)
+        return {link.name: T.t for link, T in zip(self.robot.links, Ts)}
+
+    def self_collided(self, q_full):
+        pos = self.link_positions(q_full)
+        for a, b in self.collision_pairs:
+            pa, qa, ra = pos[self.capsules[a][0]], pos[self.capsules[a][1]], self.capsules[a][2]
+            pb, qb, rb = pos[self.capsules[b][0]], pos[self.capsules[b][1]], self.capsules[b][2]
+            if self.seg_seg_dist(pa, qa, pb, qb) < ra + rb:
+                return True
+        return False
+    
+    def seg_seg_dist(self, p1, q1, p2, q2):
+        d1, d2, r = q1 - p1, q2 - p2, p1 - p2
+        a, e, f = d1 @ d1, d2 @ d2, d2 @ r
+        eps = 1e-9
+        if a <= eps and e <= eps:
+            return np.linalg.norm(r)
+        if a <= eps:
+            s, t = 0.0, np.clip(f / e, 0, 1)
+        else:
+            c = d1 @ r
+            if e <= eps:
+                t, s = 0.0, np.clip(-c / a, 0, 1)
+            else:
+                b = d1 @ d2
+                denom = a * e - b * b
+                s = np.clip((b * f - c * e) / denom, 0, 1) if denom > eps else 0.0
+                t = (b * s + f) / e
+                if t < 0:
+                    t, s = 0.0, np.clip(-c / a, 0, 1)
+                elif t > 1:
+                    t, s = 1.0, np.clip((b - c) / a, 0, 1)
+        return np.linalg.norm((p1 + d1 * s) - (p2 + d2 * t))
             
         
 
